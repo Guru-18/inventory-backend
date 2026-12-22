@@ -60,7 +60,7 @@ balance = Σ receipt accepted qty (converted to stock unit)
 ## Rentals (RentalDataEntry.frm, RentalPartywise.frm)
 - Movements per vendor + item: RECEIVED adds, RETURNED reduces the quantity on hire (legacy stored returns as negative qty).
 - **Rent per day = rent per month per piece ÷ 30** (fixed 30 days, not calendar days).
-- Rent for a period = rent/day × qty on hire × days (inclusive: `to − from + 1`), computed for each stretch between movements (`common/calc/rental-calc.ts`).
+- Rent for a period = rent/day × qty on hire × days (inclusive: `to − from + 1`), computed for each stretch between movements (`utils/calc/rental-calc.ts`).
 - The day of a movement is charged at the NEW quantity. A return without a rent keeps the current rate (the VBA would charge 0 from then on).
 
 ## Indent (INDENTFORM.frm)
@@ -74,7 +74,7 @@ balance = Σ receipt accepted qty (converted to stock unit)
 - Up to 8 terms & conditions lines; payment terms / freight terms from lookups.
 - Print shows amount in words in Indian numbering (lakh, crore) – `NumberToWordsIndian`.
 
-## Reports (`modules/reports`)
+## Reports (`src/report`)
 - Monthly stock: receipt value = accepted qty × rate, **before discount and GST** (as in the VBA); issued, MON and returned are totals up to the month end; theoretical = received − issued − MON + returned; average rate = total value ÷ total qty.
 - Cumulative receipt, vendor ledger: the amounts stored on the MRN (after discount).
 - Contractor ledger: issued − accepted returns per item; debit and credit only from chargeable slips.

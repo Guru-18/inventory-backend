@@ -7,7 +7,9 @@
  * --dir          Folder with the legacy files (default: $LEGACY_DATA_DIR or ../legacy/data).
  * --file-suffix  The <SITE> part of the legacy file names, e.g. MRN_<suffix>.xlsx (default: same as --site).
  * --itemmaster   Optional path to itemmaster.xlsx (sheets Item_master, Suppliers, SITES, userinfo, Variables).
- * --dry-run      Parse and report only; write nothing.
+ * --update-masters  Also correct items / suppliers / sites that already exist with the values of itemmaster.xlsx.
+ * --skip-users   Do not create the logins of the userinfo sheet.
+ * --dry-run      Rehearse and report only; everything is rolled back.
  *
  * Re-running for the same site is safe: documents that already exist (same site + number) are skipped.
  * Rows with SL_NO = 0 are the template/sample rows the VBA kept at the top of each sheet and are skipped.
@@ -19,20 +21,29 @@ import * as bcrypt from 'bcryptjs';
 import ExcelJS from 'exceljs';
 import { EntityManager } from 'typeorm';
 import dataSource from '../src/database/data-source';
-import { cleanVehicleNo, decideGstType, toStockQty } from '../src/common/calc/receipt-calc';
-import { norm, normOrNull } from '../src/common/text';
-import { Site } from '../src/modules/sites/site.entity';
-import { Item } from '../src/modules/items/item.entity';
-import { Supplier, SupplierType } from '../src/modules/suppliers/supplier.entity';
-import { Lookup } from '../src/modules/lookups/lookup.entity';
-import { Role, User } from '../src/modules/users/user.entity';
-import { Contractor, Staff, Vehicle } from '../src/modules/site-masters/site-masters.entities';
-import { Receipt, ReceiptLine } from '../src/modules/receipts/receipt.entity';
-import { MaterialOut, MaterialOutLine } from '../src/modules/material-out/material-out.entity';
-import { Issue, IssueLine } from '../src/modules/issues/issue.entity';
-import { IssueReturn, IssueReturnLine } from '../src/modules/issue-returns/issue-return.entity';
-import { RentalTransaction } from '../src/modules/rentals/rental.entity';
-import { Indent, IndentLine } from '../src/modules/indents/indent.entity';
+import { cleanVehicleNo, decideGstType, toStockQty } from '../src/utils/calc/receipt-calc';
+import { norm, normOrNull } from '../src/utils/helpers/text';
+import { Site } from '../src/site/entity/site.entity';
+import { Item } from '../src/item/entity/item.entity';
+import { Supplier } from '../src/supplier/entity/supplier.entity';
+import { SupplierType } from '../src/utils/common/enum/supplier-type.enum';
+import { Lookup } from '../src/lookup/entity/lookup.entity';
+import { UserRole } from '../src/utils/common/enum/user-role.enum';
+import { User } from '../src/user/entity/user.entity';
+import { Contractor } from '../src/site-master/entity/contractor.entity';
+import { Staff } from '../src/site-master/entity/staff.entity';
+import { Vehicle } from '../src/site-master/entity/vehicle.entity';
+import { Receipt } from '../src/receipt/entity/receipt.entity';
+import { ReceiptLine } from '../src/receipt/entity/receipt-line.entity';
+import { MaterialOut } from '../src/material-out/entity/material-out.entity';
+import { MaterialOutLine } from '../src/material-out/entity/material-out-line.entity';
+import { Issue } from '../src/issue/entity/issue.entity';
+import { IssueLine } from '../src/issue/entity/issue-line.entity';
+import { IssueReturn } from '../src/issue-return/entity/issue-return.entity';
+import { IssueReturnLine } from '../src/issue-return/entity/issue-return-line.entity';
+import { RentalTransaction } from '../src/rental/entity/rental-transaction.entity';
+import { Indent } from '../src/indent/entity/indent.entity';
+import { IndentLine } from '../src/indent/entity/indent-line.entity';
 
 type Row = Record<string, unknown>;
 
@@ -46,6 +57,8 @@ const DIR = path.resolve(arg('dir') ?? process.env.LEGACY_DATA_DIR ?? path.join(
 const SUFFIX = arg('file-suffix') ?? SITE;
 const ITEMMASTER = arg('itemmaster');
 const DRY = process.argv.includes('--dry-run');
+const UPDATE = process.argv.includes('--update-masters');
+const SKIP_USERS = process.argv.includes('--skip-users');
 
 const summary: Record<string, number> = {};
 const bump = (k: string, n = 1) => (summary[k] = (summary[k] ?? 0) + n);
@@ -224,63 +237,158 @@ class Masters {
   }
 }
 
-async function importItemMaster(em: EntityManager, file: string, m: Masters) {
-  const SUPPLIER_TYPES = new Set(Object.values(SupplierType) as string[]);
+/** Spellings of one unit in the old files. Any other difference is a really different unit. */
+const UNIT_SPELLING: Record<string, string> = { BAG: 'BAGS', KG: 'KGS', MTRS: 'MTR', 'PKT.': 'PKT', SQMTR: 'SQM' };
+const sameUnit = (a: string, b: string) => (UNIT_SPELLING[a] ?? a) === (UNIT_SPELLING[b] ?? b);
+
+/** Old names of drop-down values -> the names the app uses. */
+const LOOKUP_NAMES: Record<string, string> = {
+  'CHARGABLE ISSUE': 'CHARGEABLE ISSUE', 'CHARGABLE RETURN': 'CHARGEABLE ISSUE RETURN',
+  'RETURN FREE ISSUE': 'FREE ISSUE RETURN',
+};
+
+const stateCodeOf = (v: unknown) => {
+  const digits = String(v ?? '').trim();
+  return /^\d{1,2}$/.test(digits) ? digits.padStart(2, '0') : null;
+};
+const phone = (v: unknown) => (num(v) === 0 && /^0*$/.test(String(v ?? '').trim()) ? null : str(v, 40));
+/** Only the values that are filled in, so an empty Excel cell never clears something in the database. */
+const filled = <T extends object>(values: T) =>
+  Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined)) as Partial<T>;
+
+async function importSites(em: EntityManager, file: string) {
+  const repo = em.getRepository(Site);
   for (const r of await readSheet(file, 'SITES')) {
     const name = str(r.SITE_NAME, 120);
-    if (!name || (await em.getRepository(Site).exist({ where: { name } }))) continue;
-    if (!DRY) await em.getRepository(Site).save({ name, state: str(r.STATE, 60), stateCode: str(r.STATECODE, 2)?.padStart(2, '0') ?? null, contactPerson: str(r.CONTACT_PERSON, 120), contactNo: str(r.CONTACT_NO, 40) });
-    bump('sites');
+    if (!name) continue;
+    const values = filled({
+      state: str(r.STATE, 60), stateCode: stateCodeOf(r.STATECODE), gstin: str(r.GST_NO, 15),
+      billingAddress: str(r.BILLING_ADDRESS, 500), address: str(r.SHIPPING_ADDRESS, 500),
+      contactPerson: str(r.CONTACT_PERSON, 120), contactNo: phone(r.CONTACT_NO),
+    });
+    if (values.gstin && values.stateCode && values.gstin.slice(0, 2) !== values.stateCode) {
+      warnings.push(`Site ${name}: state code ${values.stateCode} does not fit GSTIN ${values.gstin}`);
+    }
+    const found = await repo.findOneBy({ name });
+    if (found && !UPDATE) continue;
+    if (found && values.stateCode && found.stateCode !== values.stateCode) {
+      warnings.push(`Site ${name}: state code ${found.stateCode} -> ${values.stateCode}`);
+    }
+    await repo.save(found ? Object.assign(found, values) : repo.create({ name, ...values }));
+    bump(found ? 'sites updated' : 'sites');
   }
+}
+
+async function importItems(em: EntityManager, file: string, m: Masters) {
+  const byCode = new Map<string, Row[]>();
   for (const r of await readSheet(file, 'Item_master')) {
     const code = str(r.ITEM_CODE, 40);
-    if (!code || m.items.has(code)) continue;
-    const item = em.getRepository(Item).create({
-      code,
-      description: str(r.ITEM_DESCRIPTION, 300) ?? code,
-      unit: str(r.UNIT, 20) ?? 'NOS',
-      unit1: str(r.UNIT1, 20),
-      conversion1: num(r.CONVERSION1) || null,
-      conversion2: num(r.CONVERSION2) || null,
-      gstRate: num(r.GST),
-      hsnCode: str(r.HSN_NUMBER ?? r.HSN_CODE, 20),
-      materialHead: str(r.MATERIAL_HEAD, 80),
-    });
-    if (!DRY) await em.getRepository(Item).save(item);
-    m.items.set(code, item);
-    bump('items (master)');
+    if (code) (byCode.get(code) ?? byCode.set(code, []).get(code)!).push(r);
   }
+  const toSave: Item[] = [];
+  const twoItems: string[] = [], keptUnits: string[] = [], badGst: string[] = [];
+  let conversions = 0;
+  for (const [code, rows] of byCode) {
+    const found = m.items.get(code);
+    if (new Set(rows.map((r) => str(r.ITEM_DESCRIPTION, 300))).size > 1) twoItems.push(code);
+    if (found && !UPDATE) continue;
+    // A code used for two items: take the row of the item we already know, otherwise the first one.
+    const r = rows.find((x) => found && str(x.ITEM_DESCRIPTION, 300) === found.description) ?? rows[0];
+    const gst = num(r.GST);
+    if (![0, 5, 12, 18, 28, 40].includes(gst) || str(r.GST) === null || (gst === 0 && String(r.GST).trim() !== '0')) badGst.push(code);
+    // UNIT1/CONVERSION (e.g. bought in MT, kept in KGS) is not loaded: the app shows one unit per item,
+    // so the converted stock would be shown in the wrong unit.
+    const c1 = num(r.CONVERSION1), c2 = num(r.CONVERSION2);
+    if (c1 && c2 && c1 !== c2) conversions++;
+    let unit = str(r.UNIT, 20) ?? found?.unit ?? 'NOS';
+    if (found && !sameUnit(found.unit, unit)) {
+      keptUnits.push(`${code} ${found.unit} (master ${unit})`);
+      unit = found.unit; // the quantities in the database are in this unit
+    }
+    const values = {
+      description: str(r.ITEM_DESCRIPTION, 300) ?? found?.description ?? code, unit, gstRate: gst,
+      isActive: str(r.IS_ACTIVE, 5) !== 'NO',
+      ...filled({ hsnCode: str(r.HSN_NUMBER ?? r.HSN_CODE, 20), materialHead: str(r.MATERIAL_HEAD, 80) }),
+    };
+    const item = found ? Object.assign(found, values) : em.getRepository(Item).create({ code, ...values });
+    m.items.set(code, item);
+    toSave.push(item);
+    bump(found ? 'items updated' : 'items (master)');
+  }
+  await em.getRepository(Item).save(toSave, { chunk: 500 });
+  if (twoItems.length) warnings.push(`${twoItems.length} item codes are used for two different items in the master (one kept): ${twoItems.join(', ')}`);
+  if (keptUnits.length) warnings.push(`${keptUnits.length} items keep the unit of their entries: ${keptUnits.join('; ')}`);
+  if (badGst.length) warnings.push(`${badGst.length} items have no or an unusual GST rate in the master: ${badGst.join(', ')}`);
+  if (conversions) warnings.push(`${conversions} items have a unit conversion in the master; not loaded`);
+}
+
+async function importSuppliers(em: EntityManager, file: string, m: Masters) {
+  const types = new Set(Object.values(SupplierType) as string[]);
+  const seen = new Set<string>();
+  const toSave: Supplier[] = [];
   for (const r of await readSheet(file, 'Suppliers')) {
     const name = str(r.SUPPLIER_NAME, 200);
-    if (!name || m.suppliers.has(name)) continue;
-    const t = str(r.SUPPLIER_TYPE, 20) ?? 'SUPPLIER';
-    const gstin = str(r.SUPPLIER_GSTNO, 15);
-    const s = em.getRepository(Supplier).create({
-      name, type: (SUPPLIER_TYPES.has(t) ? t : 'SUPPLIER') as SupplierType, gstin,
-      stateCode: str(r.STATECODE, 2) ?? (gstin && /^\d{2}/.test(gstin) ? gstin.slice(0, 2) : null),
-      address: str(r.ADDRESS, 500), state: str(r.STATE, 60), contactPerson: str(r.CONTACT_PERSON, 120),
-      contactNo: str(r.CONTACT_NO, 40), mobileNo: str(r.MOBILE_NO, 40), email: (r.EMAIL_ADDRESS as string) ?? null,
-      isActive: str(r.IS_ACTIVE, 5) !== 'NO',
-    });
-    if (!DRY) await em.getRepository(Supplier).save(s);
-    m.suppliers.set(name, s);
-    bump('suppliers (master)');
-  }
-  // Users: legacy passwords are plain text -> hash them; users must change them later.
-  for (const r of await readSheet(file, 'userinfo')) {
-    const username = String(r.NAME ?? '').trim();
-    if (!username || (await em.getRepository(User).exist({ where: { username } }))) continue;
-    const t = str(r.TYPE, 20) ?? 'USER';
-    const role = t === 'ADMINISTRATOR' ? Role.ADMIN : ((Object.values(Role) as string[]).includes(t) ? (t as Role) : Role.USER);
-    const site = str(r.SITENAME, 120) ? await em.getRepository(Site).findOneBy({ name: str(r.SITENAME, 120)! }) : null;
-    if (!DRY) {
-      await em.getRepository(User).save({
-        username, role, siteId: site?.id ?? null, validUpto: date(r.VALIDUPTO),
-        passwordHash: await bcrypt.hash(String(r.PASSWORD ?? 'changeme'), 10),
-      });
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const found = m.suppliers.get(name);
+    if (found && !UPDATE) continue;
+    const type = str(r.SUPPLIER_TYPE, 20) ?? 'SUPPLIER';
+    let gstin = str(r.SUPPLIER_GSTNO, 15);
+    if (found?.gstin && gstin && found.gstin !== gstin) {
+      const valid = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/.test(gstin);
+      warnings.push(`Supplier ${name}: GSTIN ${found.gstin} in the MRNs, ${gstin} in the master; ${valid ? 'master' : 'MRN'} used`);
+      if (!valid) gstin = found.gstin;
     }
+    const email = String(r.EMAIL_ADDRESS ?? '').trim();
+    const values = {
+      type: (types.has(type) ? type : 'SUPPLIER') as SupplierType, isActive: str(r.IS_ACTIVE, 5) !== 'NO',
+      ...filled({
+        gstin, stateCode: stateCodeOf(r.STATECODE) ?? (gstin && /^\d{2}/.test(gstin) ? gstin.slice(0, 2) : null),
+        address: str(r.ADDRESS, 500), state: str(r.STATE, 60), contactPerson: str(r.CONTACT_PERSON, 120),
+        contactNo: phone(r.CONTACT_NO), mobileNo: phone(r.MOBILE_NO), email: email.includes('@') ? email.slice(0, 120) : null,
+      }),
+    };
+    const supplier = found ? Object.assign(found, values) : em.getRepository(Supplier).create({ name, ...values });
+    m.suppliers.set(name, supplier);
+    toSave.push(supplier);
+    bump(found ? 'suppliers updated' : 'suppliers (master)');
+  }
+  await em.getRepository(Supplier).save(toSave, { chunk: 200 });
+}
+
+/** Legacy passwords are plain text: only their hash is stored. Login ignores upper / lower case, so names must differ in more. */
+async function importUsers(em: EntityManager, file: string) {
+  const repo = em.getRepository(User);
+  const find = (username: string) =>
+    repo.createQueryBuilder('u').where('LOWER(u.username) = LOWER(:username)', { username }).getOne();
+  const added = new Set<number>();
+  for (const r of await readSheet(file, 'userinfo')) {
+    let username = String(r.NAME ?? '').trim();
+    const password = String(r.PASSWORD ?? '');
+    if (!username || !password) continue;
+    const type = str(r.TYPE, 20) ?? 'USER';
+    const role = type === 'ADMINISTRATOR' ? UserRole.ADMIN : (Object.values(UserRole).find((x) => x === type) ?? UserRole.USER);
+    const same = await find(username);
+    if (same && added.has(same.id) && same.role !== role) username = `${username} ${role.toLowerCase()}`; // one name, two roles
+    if (await find(username)) { warnings.push(`User ${username}: exists already, skipped`); continue; }
+    const siteName = str(r.SITENAME, 120);
+    const site = siteName ? await em.getRepository(Site).findOneBy({ name: siteName }) : null;
+    if (role === UserRole.USER && !site) { warnings.push(`User ${username}: site ${siteName} not found, skipped`); continue; }
+    const saved = await repo.save({
+      username, role, siteId: site?.id ?? null, validUpto: date(r.VALIDUPTO), isActive: str(r.STATUS, 10) === 'LIVE',
+      passwordHash: await bcrypt.hash(password, 10),
+    });
+    added.add(saved.id);
     bump('users');
   }
+}
+
+async function importItemMaster(em: EntityManager, file: string, m: Masters) {
+  if (!fs.existsSync(file)) throw new Error(`Item master not found: ${file}`);
+  await importSites(em, file);
+  await importItems(em, file, m);
+  await importSuppliers(em, file, m);
+  if (!SKIP_USERS) await importUsers(em, file);
   // Variables: one column per drop-down
   const COLS: Record<string, string> = {
     UNIT: 'UNIT', ISSUE_TYPES: 'ISSUE_TYPE', RETURN_TYPES: 'RETURN_TYPE', USED_FOR: 'USED_FOR',
@@ -290,13 +398,14 @@ async function importItemMaster(em: EntityManager, file: string, m: Masters) {
   };
   for (const r of await readSheet(file, 'Variables')) {
     for (const [col, category] of Object.entries(COLS)) {
-      const value = str(r[col]);
-      if (value && !DRY) await em.createQueryBuilder().insert().into(Lookup).values({ category, value, siteId: 0 }).orIgnore().execute();
+      const text = str(r[col]);
+      const value = text && (LOOKUP_NAMES[text] ?? text);
+      if (value) await em.createQueryBuilder().insert().into(Lookup).values({ category, value, siteId: 0 }).orIgnore().execute();
     }
     const cluster = str(r.CLUSTERNAME, 120), tower = str(r.TOWERNAME, 80);
     if (cluster && tower) {
       const site = await em.getRepository(Site).findOneBy({ name: cluster });
-      if (site && !DRY) await em.createQueryBuilder().insert().into(Lookup).values({ category: 'TOWER', value: tower, siteId: site.id }).orIgnore().execute();
+      if (site) await em.createQueryBuilder().insert().into(Lookup).values({ category: 'TOWER', value: tower, siteId: site.id }).orIgnore().execute();
     }
   }
 }
@@ -551,6 +660,9 @@ async function importIndents(em: EntityManager, site: Site, file: string) {
 }
 
 // ---------- main ----------
+/** Thrown at the end of a dry run so that the transaction is rolled back. */
+class DryRunEnd extends Error {}
+
 async function main() {
   if (!SITE) {
     console.error('Usage: npm run import:excel -- --site "<SITE NAME>" [--dir <folder>] [--file-suffix "<legacy site name>"] [--itemmaster <file>] [--dry-run]');
@@ -579,6 +691,9 @@ async function main() {
     await importIssueReturns(em, site, masters, f('ISSUE_RETURN'));
     await importRentals(em, site, f('Hire Scaffoldings'));
     await importIndents(em, site, f('INDENT'));
+    if (DRY) throw new DryRunEnd();
+  }).catch((e) => {
+    if (!(e instanceof DryRunEnd)) throw e;
   });
   await dataSource.destroy();
   console.log('\nImported:');
@@ -594,3 +709,4 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+

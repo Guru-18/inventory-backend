@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import * as fs from 'fs';
 import * as path from 'path';
 import { DataSource, DataSourceOptions } from 'typeorm';
-import { SnakeNamingStrategy } from '../common/database/snake-naming.strategy';
+import { SnakeNamingStrategy } from '../utils/database/snake-naming.strategy';
 import { ENTITIES } from './entities';
 
 // Minimal .env loader for the TypeORM CLI / scripts (Nest uses @nestjs/config at runtime).

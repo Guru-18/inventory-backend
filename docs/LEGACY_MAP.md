@@ -1,10 +1,6 @@
 # Legacy map: VBA → new app
 
-The VBA code is no longer in a folder; it is in the git history of the parent folder (last commit that has it: `a399e8c`):
-```bash
-git -C .. ls-tree --name-only a399e8c legacy/vba/          # list
-git -C .. show a399e8c:legacy/vba/Issueform.frm            # one file; legacy/ribbon-customUI14.xml is the ribbon
-```
+The VBA code is inside the workbook `D:\MRN project\InventoryProgram working program.xlsm` (open it in Excel, Alt+F11). The exported `.frm` / `.bas` files were in the git history of the parent folder, which no longer exists; the line numbers in the comments refer to those exports.
 Comments such as `legacy/vba/ReceiptForm.frm:1655` in the code mean a line in these files. The old Excel files stay in `../legacy/data` for the import.
 **UI** paths are screens of the `frontend` repo.
 
@@ -72,8 +68,8 @@ workbook per document type per site. All of that becomes **one database**, with 
 | `Module1.bas` GetDataFolder / GetConfigPath / config.txt | find the site folder on the share | ❌ replaced by `site` table |
 | `Module1.bas` idle timeout (10 min) | auto-logout | ✅ `lib/useIdleLogout.ts` |
 | `Module1.bas` GetCumReceipt / GetCumIssue | balance for issue/indent forms | ✅ `StockService.itemBalance` |
-| `Module2.bas` IsWrongGSTIN, CleanVehicleNo, ToNumber | validation helpers | ✅ `common/calc/receipt-calc.ts` |
-| `Module3.bas` ConvertToWords / NumberToWordsIndian | amount in words (lakh/crore) on PO print | ✅ `common/calc/amount-words.ts` |
+| `Module2.bas` IsWrongGSTIN, CleanVehicleNo, ToNumber | validation helpers | ✅ `utils/calc/receipt-calc.ts` |
+| `Module3.bas` ConvertToWords / NumberToWordsIndian | amount in words (lakh/crore) on PO print | ✅ `utils/calc/amount-words.ts` |
 | `ModLicence*.bas`, `ModRegistry.bas`, `Module4.GetDiskSerial`, hidden [Sheet20] | per-PC licence by disk serial | ❌ not needed (server-side auth) |
 | `modFileSafety.bas` | timestamped backups of the Excel files | ✅ `deploy/backup.ps1` |
 | `UserForm1.frm` | OCR of supplier invoices into MRN fields | ⬜ later (optional) |

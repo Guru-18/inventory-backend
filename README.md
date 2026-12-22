@@ -54,7 +54,7 @@ npm run import:excel -- --site "TREVOC GURUGRAM" --file-suffix "INVENTORY PROGRA
 ## Documents
 | File | Content |
 |---|---|
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ([PDF](docs/ARCHITECTURE.pdf)) | the developer guide for frontend and backend: tech stack, architecture, pages and components, all APIs with their SQL, all work flows |
+| `ARCHITECTURE.pdf` (text: `ARCHITECTURE.md`), in the folder above this repository | the developer guide for frontend and backend: tech stack, architecture, pages and components, all APIs with their SQL, all work flows |
 | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md) | the rules taken over from the old program |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | what is done, what is open, decisions, questions for the business |
 | [docs/LEGACY_MAP.md](docs/LEGACY_MAP.md) | old form or macro → new module |

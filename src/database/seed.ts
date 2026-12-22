@@ -5,9 +5,10 @@
  */
 import * as bcrypt from 'bcryptjs';
 import dataSource from './data-source';
-import { Site } from '../modules/sites/site.entity';
-import { Role, User } from '../modules/users/user.entity';
-import { Lookup } from '../modules/lookups/lookup.entity';
+import { Site } from '../site/entity/site.entity';
+import { UserRole } from '../utils/common/enum/user-role.enum';
+import { User } from '../user/entity/user.entity';
+import { Lookup } from '../lookup/entity/lookup.entity';
 
 // From legacy/data/config.txt (active SITE= lines). State codes: GST state code of the site.
 // TODO(verify): confirm each site's state code with the accounts team.
@@ -92,7 +93,7 @@ async function main() {
       userRepo.create({
         username: 'admin',
         passwordHash: await bcrypt.hash('admin123', 10),
-        role: Role.ADMIN,
+        role: UserRole.ADMIN,
       }),
     );
     console.log('Created admin user: admin / admin123  (change it!)');
