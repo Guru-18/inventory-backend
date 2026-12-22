@@ -146,6 +146,9 @@ export class PurchaseOrderItem extends BaseEntity {
 
   @Column({ ...MONEY })
   gstAmount: number;
+
+  @Column({ type: 'text', nullable: true })
+  remarks: string | null;
 }
 
 @Entity('purchase_order_revision')

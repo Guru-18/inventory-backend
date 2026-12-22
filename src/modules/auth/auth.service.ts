@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
@@ -7,7 +7,7 @@ import { AuditService } from '../../common/audit.service';
 import { AuthUser } from '../../common/auth/roles.decorator';
 import { Site } from '../sites/site.entity';
 import { Role, User } from '../users/user.entity';
-import { LoginDto } from './auth.dto';
+import { ChangePasswordDto, LoginDto } from './auth.dto';
 
 @Injectable()
 export class AuthService {
@@ -51,6 +51,18 @@ export class AuthService {
     await this.users.update(user.id, { lastLoginAt: new Date() });
     await this.audit.log(this.ds.manager, payload, 'user', user.id, 'LOGIN');
     return { accessToken: await this.jwt.signAsync(payload), user: payload };
+  }
+
+  async changePassword(user: AuthUser, dto: ChangePasswordDto) {
+    const row = await this.users.createQueryBuilder('u').addSelect('u.passwordHash').where('u.id = :id', { id: user.userId }).getOneOrFail();
+    if (!(await bcrypt.compare(dto.currentPassword, row.passwordHash))) throw new BadRequestException('The current password is wrong');
+    if (dto.newPassword === dto.currentPassword) throw new BadRequestException('Choose a password different from the current one');
+    const passwordHash = await bcrypt.hash(dto.newPassword, 10);
+    await this.ds.transaction(async (em) => {
+      await em.getRepository(User).update(user.userId, { passwordHash });
+      await this.audit.log(em, user, 'user', user.userId, 'UPDATE', null, { password: '(changed by the user)' });
+    });
+    return { ok: true };
   }
 
   async activeSites() {

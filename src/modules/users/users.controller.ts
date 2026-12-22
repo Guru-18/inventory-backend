@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
-import { Roles } from '../../common/auth/roles.decorator';
+import { AuthUser, CurrentUser, Roles } from '../../common/auth/roles.decorator';
 import { Role } from './user.entity';
 import { CreateUserDto, UpdateUserDto } from './users.dto';
 import { UsersService } from './users.service';
@@ -14,11 +14,11 @@ export class UsersController {
     return this.users.list();
   }
 
-  @Post() create(@Body() dto: CreateUserDto) {
-    return this.users.create(dto);
+  @Post() create(@CurrentUser() u: AuthUser, @Body() dto: CreateUserDto) {
+    return this.users.create(u, dto);
   }
 
-  @Patch(':id') update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
-    return this.users.update(id, dto);
+  @Patch(':id') update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
+    return this.users.update(u, id, dto);
   }
 }

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 
-export type DocType = 'RECEIPT' | 'MATERIAL_OUT' | 'ISSUE' | 'ISSUE_RETURN' | 'INDENT';
+export type DocType = 'RECEIPT' | 'MATERIAL_OUT' | 'ISSUE' | 'ISSUE_RETURN' | 'INDENT' | 'PURCHASE_ORDER';
 
 /**
  * Atomic per-site document numbers. The VBA used SELECT MAX(rv_no)+1 on a shared Excel file

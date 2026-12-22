@@ -87,4 +87,7 @@ export class Vehicle extends BaseEntity {
 
   @Column({ type: 'text', nullable: true })
   remarks: string | null;
+
+  @Column({ default: true })
+  isActive: boolean;
 }

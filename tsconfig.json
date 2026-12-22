@@ -12,10 +12,11 @@
     "outDir": "./dist",
     "baseUrl": "./",
     "incremental": true,
+    "isolatedModules": true,
     "skipLibCheck": true,
     "strict": true,
     "strictPropertyInitialization": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*", "scripts/**/*"]
+  "include": ["src/**/*", "scripts/**/*", "test/**/*"]
 }

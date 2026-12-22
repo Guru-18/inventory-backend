@@ -21,8 +21,16 @@ export class Site extends BaseEntity {
   @Column({ type: 'varchar', length: 40, nullable: true })
   contactNo: string | null;
 
+  /** GSTIN printed on purchase orders. */
+  @Column({ type: 'varchar', length: 15, nullable: true })
+  gstin: string | null;
+
+  /** Site (shipping) address. */
   @Column({ type: 'text', nullable: true })
   address: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  billingAddress: string | null;
 
   @Column({ default: true })
   isActive: boolean;
