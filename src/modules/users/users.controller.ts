@@ -10,15 +10,22 @@ import { UsersService } from './users.service';
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
-  @Get() list() {
+  @Get()
+  list() {
     return this.users.list();
   }
 
-  @Post() create(@CurrentUser() u: AuthUser, @Body() dto: CreateUserDto) {
-    return this.users.create(u, dto);
+  @Post()
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateUserDto) {
+    return this.users.create(user, dto);
   }
 
-  @Patch(':id') update(@CurrentUser() u: AuthUser, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateUserDto) {
-    return this.users.update(u, id, dto);
+  @Patch(':id')
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateUserDto,
+  ) {
+    return this.users.update(user, id, dto);
   }
 }

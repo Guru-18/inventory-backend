@@ -9,7 +9,10 @@ import { Role, User } from '../users/user.entity';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
-  constructor(config: ConfigService, @InjectRepository(User) private readonly users: Repository<User>) {
+  constructor(
+    config: ConfigService,
+    @InjectRepository(User) private readonly users: Repository<User>,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -17,10 +20,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
-  /** A deactivated user, or one whose role or site was changed, must log in again at once and not when the token expires. */
+  /**
+   * A deactivated user, or one whose role or site was changed, must log in again at once and not
+   * when the token expires.
+   */
   async validate(payload: AuthUser): Promise<AuthUser> {
-    const user = await this.users.findOne({ where: { id: payload.userId }, loadEagerRelations: false });
-    if (!user?.isActive || user.role !== payload.role || (user.role === Role.USER && user.siteId !== payload.siteId)) {
+    const user = await this.users.findOne({
+      where: { id: payload.userId },
+      loadEagerRelations: false,
+    });
+    if (
+      !user?.isActive ||
+      user.role !== payload.role ||
+      (user.role === Role.USER && user.siteId !== payload.siteId)
+    ) {
       throw new UnauthorizedException('Please log in again');
     }
     return {

@@ -3,7 +3,8 @@ import { BaseEntity } from '../../common/database/base.entity';
 import { MONEY, PCT, QTY, RATE } from '../../common/database/numeric.transformer';
 
 /**
- * Purchase order (Excel: <shared>\PURCHASE\purchase_orders.xlsx sheets PurchaseOrders, ITEM_DETAILS,
+ * Purchase order (Excel: <shared>\PURCHASE\purchase_orders.xlsx sheets PurchaseOrders,
+ * ITEM_DETAILS,
  * TERMS_CONDITIONS, PO_RevisionHistory). The legacy file keeps every revision as new rows with
  * the same PO_ID and a higher REV_NO; here the current revision lives in purchase_order and each
  * saved revision is snapshotted into purchase_order_revision.
@@ -96,13 +97,13 @@ export class PurchaseOrder extends BaseEntity {
   @Column({ type: 'varchar', length: 60, nullable: true })
   createdBy: string | null;
 
-  @OneToMany(() => PurchaseOrderItem, (i) => i.purchaseOrder, { cascade: true })
+  @OneToMany(() => PurchaseOrderItem, (item) => item.purchaseOrder, { cascade: true })
   items: PurchaseOrderItem[];
 }
 
 @Entity('purchase_order_item')
 export class PurchaseOrderItem extends BaseEntity {
-  @ManyToOne(() => PurchaseOrder, (p) => p.items, { onDelete: 'CASCADE' })
+  @ManyToOne(() => PurchaseOrder, (order) => order.items, { onDelete: 'CASCADE' })
   purchaseOrder: PurchaseOrder;
 
   @Column({ type: 'int' })

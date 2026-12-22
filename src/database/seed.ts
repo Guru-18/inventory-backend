@@ -27,44 +27,81 @@ const SITES: { name: string; state: string; stateCode: string }[] = [
 
 // Cleaned-up values seen in the legacy data / VBA drop-downs.
 const LOOKUPS: Record<string, string[]> = {
-  UNIT: ['NOS', 'KGS', 'MT', 'CUM', 'LTR', 'BAGS', 'MTR', 'PAIR', 'ROLL', 'PKT', 'SET', 'PCS', 'SQM', 'SQFT', 'YARD', 'BOX', 'RMT'],
+  UNIT: [
+    'NOS',
+    'KGS',
+    'MT',
+    'CUM',
+    'LTR',
+    'BAGS',
+    'MTR',
+    'PAIR',
+    'ROLL',
+    'PKT',
+    'SET',
+    'PCS',
+    'SQM',
+    'SQFT',
+    'YARD',
+    'BOX',
+    'RMT',
+  ],
   ISSUE_TYPE: ['FREE ISSUE', 'CHARGEABLE ISSUE', 'RETURNABLE'],
   RETURN_TYPE: ['FREE ISSUE RETURN', 'CHARGEABLE ISSUE RETURN', 'RETURNABLE RETURN'],
   TRANSPORTATION_MODE: ['VEHICLE', 'BY HAND', 'PORTER', 'AUTO RIKSHAW', 'COURIER'],
   GST_RATE: ['0', '5', '12', '18', '28'],
   MATERIAL_HEAD: [
-    'HARDWARE INVENTORY', 'SAFETY', 'RAW INVENTORY', 'ELECTRICAL INVENTORY', 'STEEL', 'SPARE PARTS (P&M)',
-    'SCAFFOLDING & SHUTTERING', 'MISCELLANEOUS INVENTORY', 'PLUMBING', 'MIVAN', 'PRINTING & STATIONERY', 'RMC', 'COMPANY ASSET',
+    'HARDWARE INVENTORY',
+    'SAFETY',
+    'RAW INVENTORY',
+    'ELECTRICAL INVENTORY',
+    'STEEL',
+    'SPARE PARTS (P&M)',
+    'SCAFFOLDING & SHUTTERING',
+    'MISCELLANEOUS INVENTORY',
+    'PLUMBING',
+    'MIVAN',
+    'PRINTING & STATIONERY',
+    'RMC',
+    'COMPANY ASSET',
   ],
 };
 
 async function main() {
   await dataSource.initialize();
   const siteRepo = dataSource.getRepository(Site);
-  for (const s of SITES) {
-    if (!(await siteRepo.exist({ where: { name: s.name } }))) await siteRepo.save(siteRepo.create(s));
+  for (const site of SITES) {
+    if (!(await siteRepo.exist({ where: { name: site.name } }))) {
+      await siteRepo.save(siteRepo.create(site));
+    }
   }
   const lookupRepo = dataSource.getRepository(Lookup);
   for (const [category, values] of Object.entries(LOOKUPS)) {
-    for (const [i, value] of values.entries()) {
+    for (const [index, value] of values.entries()) {
       await lookupRepo
         .createQueryBuilder()
         .insert()
-        .values({ category, value, siteId: 0, sortOrder: i })
+        .values({ category, value, siteId: 0, sortOrder: index })
         .orIgnore()
         .execute();
     }
   }
   const userRepo = dataSource.getRepository(User);
   if (!(await userRepo.exist({ where: { username: 'admin' } }))) {
-    await userRepo.save(userRepo.create({ username: 'admin', passwordHash: await bcrypt.hash('admin123', 10), role: Role.ADMIN }));
+    await userRepo.save(
+      userRepo.create({
+        username: 'admin',
+        passwordHash: await bcrypt.hash('admin123', 10),
+        role: Role.ADMIN,
+      }),
+    );
     console.log('Created admin user: admin / admin123  (change it!)');
   }
   console.log('Seed complete');
   await dataSource.destroy();
 }
 
-main().catch((e) => {
-  console.error(e);
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
 });

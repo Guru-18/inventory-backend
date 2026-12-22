@@ -1,12 +1,38 @@
 import {
-  billableQty, calcLine, cleanVehicleNo, decideGstType, inclusiveDays, isValidGstin, mrnLineKey, rentForPeriod, repeatedItems, sameLineInputs, toStockQty,
+  billableQty,
+  calcLine,
+  cleanVehicleNo,
+  decideGstType,
+  inclusiveDays,
+  isValidGstin,
+  mrnLineKey,
+  rentForPeriod,
+  repeatedItems,
+  sameLineInputs,
+  toStockQty,
 } from './receipt-calc';
 
 describe('receipt-calc (rules ported from VBA)', () => {
   it('detects whether a line was changed in an edit', () => {
-    const line = { itemCode: 'A', invoiceQty: 10, acceptedQty: 10, tolerancePct: 0, rate: 5.5, discountPct: 0, gstRatePct: 18 };
+    const line = {
+      itemCode: 'A',
+      invoiceQty: 10,
+      acceptedQty: 10,
+      tolerancePct: 0,
+      rate: 5.5,
+      discountPct: 0,
+      gstRatePct: 18,
+    };
     expect(sameLineInputs(line, { ...line })).toBe(true);
-    for (const patch of [{ itemCode: 'B' }, { invoiceQty: 11 }, { acceptedQty: 9 }, { tolerancePct: 1 }, { rate: 5.5001 }, { discountPct: 1 }, { gstRatePct: 5 }]) {
+    for (const patch of [
+      { itemCode: 'B' },
+      { invoiceQty: 11 },
+      { acceptedQty: 9 },
+      { tolerancePct: 1 },
+      { rate: 5.5001 },
+      { discountPct: 1 },
+      { gstRatePct: 5 },
+    ]) {
       expect(sameLineInputs(line, { ...line, ...patch })).toBe(false);
     }
   });
@@ -39,18 +65,31 @@ describe('receipt-calc (rules ported from VBA)', () => {
   });
 
   it('calculates the Excel sample line (office container, IGST 18%)', () => {
-    const r = calcLine({ invoiceQty: 1, acceptedQty: 1, rate: 150000, gstRatePct: 18, gstType: 'IGST' });
-    expect(r.amount).toBe(150000);
-    expect(r.igstAmount).toBe(27000);
-    expect(r.lineTotal).toBe(177000);
+    const result = calcLine({
+      invoiceQty: 1,
+      acceptedQty: 1,
+      rate: 150000,
+      gstRatePct: 18,
+      gstType: 'IGST',
+    });
+    expect(result.amount).toBe(150000);
+    expect(result.igstAmount).toBe(27000);
+    expect(result.lineTotal).toBe(177000);
   });
 
   it('applies discount and splits GST', () => {
-    const r = calcLine({ invoiceQty: 10, acceptedQty: 10, rate: 100, discountPct: 10, gstRatePct: 18, gstType: 'CGST_SGST' });
-    expect(r.amount).toBe(900);
-    expect(r.cgstAmount).toBe(81);
-    expect(r.sgstAmount).toBe(81);
-    expect(r.lineTotal).toBe(1062);
+    const result = calcLine({
+      invoiceQty: 10,
+      acceptedQty: 10,
+      rate: 100,
+      discountPct: 10,
+      gstRatePct: 18,
+      gstType: 'CGST_SGST',
+    });
+    expect(result.amount).toBe(900);
+    expect(result.cgstAmount).toBe(81);
+    expect(result.sgstAmount).toBe(81);
+    expect(result.lineTotal).toBe(1062);
   });
 
   it('converts to stock unit only when both factors are set', () => {

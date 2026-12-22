@@ -1,4 +1,13 @@
-import { IsDateString, IsIn, IsNumber, IsOptional, IsPositive, IsString, Min, MinLength } from 'class-validator';
+import {
+  IsDateString,
+  IsIn,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { ReceiptListQuery } from '../receipts/receipts.dto';
 
 export class RentalDto {

@@ -1,5 +1,16 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsDateString, IsInt, IsNumber, IsOptional, IsString, Min, MinLength, ValidateNested } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 
 export class IssueReturnLineDto {
   /** Edit only: id of the existing line. Lines sent without an id are treated as new lines. */
@@ -21,7 +32,10 @@ export class CreateIssueReturnDto {
   @IsOptional() @IsInt() @Min(1) slipNo?: number;
   @IsDateString() date: string;
   @IsOptional() @IsString() location?: string;
-  /** Tower and area are mandatory; the service lets them stay blank on imported slips that never had them. */
+  /**
+   * Tower and area are mandatory; the service lets them stay blank on imported slips that never
+   * had them.
+   */
   @IsOptional() @IsString() towerName?: string;
   @IsOptional() @IsString() area?: string;
   @IsString() @MinLength(1) returnType: string;
@@ -32,6 +46,9 @@ export class CreateIssueReturnDto {
   @IsOptional() @IsString() vehicleMachineNo?: string;
   @IsOptional() @IsString() remarks?: string;
 
-  @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => IssueReturnLineDto)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => IssueReturnLineDto)
   lines: IssueReturnLineDto[];
 }

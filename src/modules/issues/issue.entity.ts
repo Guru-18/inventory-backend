@@ -6,7 +6,8 @@ import { MONEY, PCT, QTY, RATE } from '../../common/database/numeric.transformer
  * Issue slip: material issued from site store to a location/tower/contractor
  * (Excel: ISSUES_<SITE>.xlsx [issues$], flat rows grouped by ISSUE_SLIP_NO). Reduces stock.
  * issueType: FREE ISSUE | CHARGEABLE ISSUE | RETURNABLE ... (lookup ISSUE_TYPE)
- * Chargeable issues carry rate/GST/handling charge -> debited to the contractor (contractor ledger).
+ * Chargeable issues carry rate/GST/handling charge -> debited to the contractor (contractor
+ * ledger).
  */
 @Entity('issue')
 @Index(['siteId', 'slipNo'], { unique: true })
@@ -51,14 +52,14 @@ export class Issue extends BaseEntity {
   @Column({ type: 'varchar', length: 60, nullable: true })
   createdBy: string | null;
 
-  @OneToMany(() => IssueLine, (l) => l.issue, { cascade: true })
+  @OneToMany(() => IssueLine, (line) => line.issue, { cascade: true })
   lines: IssueLine[];
 }
 
 @Entity('issue_line')
 @Index(['itemCode'])
 export class IssueLine extends BaseEntity {
-  @ManyToOne(() => Issue, (i) => i.lines, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Issue, (issue) => issue.lines, { onDelete: 'CASCADE' })
   issue: Issue;
 
   @Column({ type: 'int' })

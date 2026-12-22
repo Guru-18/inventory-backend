@@ -2,7 +2,10 @@ import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
 import { BaseEntity } from '../../common/database/base.entity';
 import { MONEY, QTY } from '../../common/database/numeric.transformer';
 
-/** Material indent (requisition) raised by a site (Excel: INDENT_<SITE>.xlsx [IndentData$]). indentNo like IND-0001. */
+/**
+ * Material indent (requisition) raised by a site (Excel: INDENT_<SITE>.xlsx [IndentData$]).
+ * indentNo like IND-0001.
+ */
 @Entity('indent')
 @Index(['siteId', 'indentNo'], { unique: true })
 export class Indent extends BaseEntity {
@@ -25,13 +28,13 @@ export class Indent extends BaseEntity {
   @Column({ type: 'varchar', length: 60, nullable: true })
   createdBy: string | null;
 
-  @OneToMany(() => IndentLine, (l) => l.indent, { cascade: true })
+  @OneToMany(() => IndentLine, (line) => line.indent, { cascade: true })
   lines: IndentLine[];
 }
 
 @Entity('indent_line')
 export class IndentLine extends BaseEntity {
-  @ManyToOne(() => Indent, (i) => i.lines, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Indent, (indent) => indent.lines, { onDelete: 'CASCADE' })
   indent: Indent;
 
   @Column({ type: 'int' })

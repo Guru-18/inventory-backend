@@ -48,14 +48,14 @@ export class IssueReturn extends BaseEntity {
   @Column({ type: 'varchar', length: 60, nullable: true })
   createdBy: string | null;
 
-  @OneToMany(() => IssueReturnLine, (l) => l.issueReturn, { cascade: true })
+  @OneToMany(() => IssueReturnLine, (line) => line.issueReturn, { cascade: true })
   lines: IssueReturnLine[];
 }
 
 @Entity('issue_return_line')
 @Index(['itemCode'])
 export class IssueReturnLine extends BaseEntity {
-  @ManyToOne(() => IssueReturn, (r) => r.lines, { onDelete: 'CASCADE' })
+  @ManyToOne(() => IssueReturn, (issueReturn) => issueReturn.lines, { onDelete: 'CASCADE' })
   issueReturn: IssueReturn;
 
   @Column({ type: 'int' })

@@ -5,7 +5,10 @@ export interface ReportColumn {
   label: string;
   type?: ColumnType; // default text
   total?: boolean; // add up in the total row
-  /** Excel only: empty column to fill in by hand, or a formula over other columns, e.g. (c) => `${c('a')}-${c('b')}`. */
+  /**
+   * Excel only: empty column to fill in by hand, or a formula over other columns, e.g. (c) =>
+   * `${c('a')}-${c('b')}`.
+   */
   excelOnly?: true | ((cell: (key: string) => string) => string);
 }
 
@@ -23,11 +26,22 @@ export interface Report {
 
 const DECIMALS: Partial<Record<ColumnType, number>> = { qty: 3, money: 2, rate: 4, int: 0 };
 
-export function makeReport(r: Omit<Report, 'totals' | 'notes'> & { notes?: string[] }): Report {
-  const totalled = r.columns.filter((c) => c.total && !c.excelOnly);
-  const sum = (c: ReportColumn) => {
-    const f = 10 ** (DECIMALS[c.type ?? 'text'] ?? 2);
-    return Math.round((r.rows.reduce((s, row) => s + Number(row[c.key] ?? 0), 0) + Number.EPSILON) * f) / f;
-  };
-  return { ...r, notes: r.notes ?? [], totals: totalled.length && r.rows.length ? Object.fromEntries(totalled.map((c) => [c.key, sum(c)])) : null };
+/** Completes a report: adds the total row and an empty list of notes when there are none. */
+export function makeReport(
+  report: Omit<Report, 'totals' | 'notes'> & { notes?: string[] },
+): Report {
+  const totalColumns = report.columns.filter((column) => column.total && !column.excelOnly);
+
+  let totals: ReportRow | null = null;
+  if (totalColumns.length && report.rows.length) {
+    totals = {};
+    for (const column of totalColumns) totals[column.key] = sumColumn(report.rows, column);
+  }
+  return { ...report, notes: report.notes ?? [], totals };
+}
+
+function sumColumn(rows: ReportRow[], column: ReportColumn): number {
+  const sum = rows.reduce((total, row) => total + Number(row[column.key] ?? 0), 0);
+  const factor = 10 ** (DECIMALS[column.type ?? 'text'] ?? 2);
+  return Math.round((sum + Number.EPSILON) * factor) / factor;
 }

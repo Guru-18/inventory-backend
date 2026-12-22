@@ -3,13 +3,16 @@ import { EntityManager } from 'typeorm';
 import { AuditLog } from '../modules/audit/audit.entity';
 import { AuthUser } from './auth/roles.decorator';
 
-/** Plain copy of a record for the audit log. Take it BEFORE changing the entity (repository.merge() edits it in place). */
+/**
+ * Plain copy of a record for the audit log. Take it BEFORE changing the entity (repository.merge()
+ * edits it in place).
+ */
 export const auditSnapshot = <T>(record: T): T => JSON.parse(JSON.stringify(record));
 
 @Injectable()
 export class AuditService {
   async log(
-    em: EntityManager,
+    manager: EntityManager,
     user: AuthUser | null,
     entity: string,
     entityId: number | null,
@@ -17,7 +20,7 @@ export class AuditService {
     before?: unknown,
     after?: unknown,
   ): Promise<void> {
-    await em.getRepository(AuditLog).insert({
+    await manager.getRepository(AuditLog).insert({
       username: user?.username ?? null,
       siteId: user?.siteId ?? null,
       entity,

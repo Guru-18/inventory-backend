@@ -1,4 +1,5 @@
 import { rentForPeriod } from './receipt-calc';
+import { round2, round3 } from './round';
 
 /** Rent rules ported from RentalPartywise.frm (partywise rent report). */
 
@@ -18,40 +19,60 @@ export interface RentStretch {
   rent: number;
 }
 
-const DAY = 86_400_000;
-const toDay = (d: string) => Date.parse(`${d}T00:00:00Z`) / DAY;
-const toDate = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
-const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const DAY_IN_MS = 24 * 60 * 60 * 1000;
+/** A date as a day number, so that days can be counted by subtracting. */
+const toDayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_IN_MS;
+const toDate = (dayNumber: number) => new Date(dayNumber * DAY_IN_MS).toISOString().slice(0, 10);
 
-export const signedQty = (m: Pick<RentalMovement, 'transType' | 'qty'>) => (m.transType === 'RETURNED' ? -m.qty : m.qty);
+export const signedQty = (move: Pick<RentalMovement, 'transType' | 'qty'>) =>
+  move.transType === 'RETURNED' ? -move.qty : move.qty;
 
 /**
- * Rent for one vendor + item between two dates (both included). The period is cut at every movement: the days before
- * a movement are charged at the old quantity, the day of the movement itself at the new quantity, because the last
+ * Rent for one vendor + item between two dates (both included). The period is cut at every
+ * movement: the days before
+ * a movement are charged at the old quantity, the day of the movement itself at the new quantity,
+ * because the last
  * stretch is (to - last movement) + 1 days. Rent per day = rent per month / 30.
- * A movement without a rent (usual for returns) keeps the current rate; the VBA would have charged 0 from then on.
+ * A movement without a rent (usual for returns) keeps the current rate; the VBA would have
+ * charged 0 from then on.
  */
 export function rentStatement(movements: RentalMovement[], from: string, to: string) {
   const sorted = [...movements].sort((a, b) => a.date.localeCompare(b.date));
-  let qty = 0, rate = 0, openingQty = 0;
-  let start = toDay(from);
-  const end = toDay(to);
   const stretches: RentStretch[] = [];
-  const close = (until: number) => {
-    const days = until - start;
+  let openingQty = 0;
+  let qty = 0; // on hire right now
+  let rate = 0; // rent per month per piece right now
+  let stretchStart = toDayNumber(from);
+
+  /** Ends the current stretch the day before `day`; the next stretch starts on `day`. */
+  const closeStretch = (day: number) => {
+    const days = day - stretchStart;
     if (days > 0 && qty !== 0) {
-      stretches.push({ from: toDate(start), to: toDate(until - 1), days, qty, rentPerMonthPerPiece: rate, rent: round2(rentForPeriod(rate, qty, days)) });
+      stretches.push({
+        from: toDate(stretchStart),
+        to: toDate(day - 1),
+        days,
+        qty,
+        rentPerMonthPerPiece: rate,
+        rent: round2(rentForPeriod(rate, qty, days)),
+      });
     }
-    start = until;
+    stretchStart = day;
   };
-  for (const m of sorted) {
-    if (m.date > to) break;
-    if (m.date >= from) close(toDay(m.date));
-    qty = round3(qty + signedQty(m));
-    if (m.rentPerMonthPerPiece > 0) rate = m.rentPerMonthPerPiece;
-    if (m.date < from) openingQty = qty;
+
+  for (const movement of sorted) {
+    if (movement.date > to) break;
+    if (movement.date >= from) closeStretch(toDayNumber(movement.date));
+    qty = round3(qty + signedQty(movement));
+    if (movement.rentPerMonthPerPiece > 0) rate = movement.rentPerMonthPerPiece;
+    if (movement.date < from) openingQty = qty;
   }
-  close(end + 1);
-  return { openingQty, closingQty: qty, stretches, totalRent: round2(stretches.reduce((s, x) => s + x.rent, 0)) };
+  closeStretch(toDayNumber(to) + 1); // the last day is included
+
+  return {
+    openingQty,
+    closingQty: qty,
+    stretches,
+    totalRent: round2(stretches.reduce((sum, stretch) => sum + stretch.rent, 0)),
+  };
 }

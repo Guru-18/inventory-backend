@@ -1,6 +1,20 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, Max, MaxLength, Min, MinLength, ValidateNested,
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { ORDER_TYPES } from '../../common/calc/po-calc';
 import { ReceiptListQuery } from '../receipts/receipts.dto';
@@ -39,9 +53,17 @@ export class PurchaseOrderDto {
   @IsOptional() @IsDateString() indentDate?: string;
   @IsString() @MinLength(2) indentApprovedBy: string;
   @IsOptional() @IsString() remarks?: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) @MaxLength(1000, { each: true }) terms?: string[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @IsString({ each: true })
+  @MaxLength(1000, { each: true })
+  terms?: string[];
 
-  @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => PurchaseOrderItemDto)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => PurchaseOrderItemDto)
   items: PurchaseOrderItemDto[];
 }
 

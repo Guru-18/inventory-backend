@@ -109,14 +109,14 @@ export class Receipt extends BaseEntity {
   @Column({ type: 'varchar', length: 60, nullable: true })
   updatedBy: string | null;
 
-  @OneToMany(() => ReceiptLine, (l) => l.receipt, { cascade: true, eager: false })
+  @OneToMany(() => ReceiptLine, (line) => line.receipt, { cascade: true, eager: false })
   lines: ReceiptLine[];
 }
 
 @Entity('receipt_line')
 @Index(['itemCode'])
 export class ReceiptLine extends BaseEntity {
-  @ManyToOne(() => Receipt, (r) => r.lines, { onDelete: 'CASCADE' })
+  @ManyToOne(() => Receipt, (receipt) => receipt.lines, { onDelete: 'CASCADE' })
   receipt: Receipt;
 
   @Column({ type: 'int' })

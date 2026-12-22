@@ -3,7 +3,8 @@ import { BaseEntity } from '../../common/database/base.entity';
 import { QTY, RATE } from '../../common/database/numeric.transformer';
 
 /**
- * Hired scaffolding / shuttering movements (Excel: Hire Scaffoldings_<SITE>.xlsx [Hire Shuttering$]).
+ * Hired scaffolding / shuttering movements (Excel: Hire Scaffoldings_<SITE>.xlsx [Hire
+ * Shuttering$]).
  * transType RECEIVED adds to quantity on hire, RETURNED reduces it. qty is stored POSITIVE here;
  * the legacy sheet stored returns as negative numbers (RentalDataEntry.frm:206).
  * Rent per day = rentPerMonthPerPiece / 30 (see common/calc rentForPeriod).

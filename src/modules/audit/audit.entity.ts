@@ -33,7 +33,10 @@ export class AuditLog {
   after: unknown;
 }
 
-/** Per-site running numbers (RV_NO, MON_NO, ISSUE_SLIP_NO, RETURN_SLIP_NO, IND-xxxx). Replaces SELECT MAX(..)+1. */
+/**
+ * Per-site running numbers (RV_NO, MON_NO, ISSUE_SLIP_NO, RETURN_SLIP_NO, IND-xxxx). Replaces
+ * SELECT MAX(..)+1.
+ */
 @Entity('document_counter')
 @Index(['siteId', 'docType'], { unique: true })
 export class DocumentCounter {

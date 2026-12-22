@@ -2,7 +2,9 @@ import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from '../../common/database/base.entity';
 import { numeric, PCT } from '../../common/database/numeric.transformer';
 
-/** Item master (Excel: itemmaster.xlsx [Item_master$]). Codes look like RAW1000102, SAF..., MVN... */
+/**
+ * Item master (Excel: itemmaster.xlsx [Item_master$]). Codes look like RAW1000102, SAF..., MVN...
+ */
 @Entity('item')
 export class Item extends BaseEntity {
   @Index({ unique: true })

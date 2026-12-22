@@ -10,12 +10,37 @@ import { Issue, IssueLine } from '../modules/issues/issue.entity';
 import { IssueReturn, IssueReturnLine } from '../modules/issue-returns/issue-return.entity';
 import { RentalTransaction } from '../modules/rentals/rental.entity';
 import { Indent, IndentLine } from '../modules/indents/indent.entity';
-import { PurchaseOrder, PurchaseOrderItem, PurchaseOrderRevision } from '../modules/purchase-orders/purchase-order.entity';
+import {
+  PurchaseOrder,
+  PurchaseOrderItem,
+  PurchaseOrderRevision,
+} from '../modules/purchase-orders/purchase-order.entity';
 import { Attachment, AuditLog, DocumentCounter } from '../modules/audit/audit.entity';
 
 export const ENTITIES = [
-  Site, User, Item, Supplier, Lookup, Contractor, Staff, Vehicle,
-  Receipt, ReceiptLine, MaterialOut, MaterialOutLine, Issue, IssueLine, IssueReturn, IssueReturnLine,
-  RentalTransaction, Indent, IndentLine, PurchaseOrder, PurchaseOrderItem, PurchaseOrderRevision,
-  AuditLog, DocumentCounter, Attachment,
+  Site,
+  User,
+  Item,
+  Supplier,
+  Lookup,
+  Contractor,
+  Staff,
+  Vehicle,
+  Receipt,
+  ReceiptLine,
+  MaterialOut,
+  MaterialOutLine,
+  Issue,
+  IssueLine,
+  IssueReturn,
+  IssueReturnLine,
+  RentalTransaction,
+  Indent,
+  IndentLine,
+  PurchaseOrder,
+  PurchaseOrderItem,
+  PurchaseOrderRevision,
+  AuditLog,
+  DocumentCounter,
+  Attachment,
 ];

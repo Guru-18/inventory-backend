@@ -36,7 +36,9 @@ class HealthController {
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    TypeOrmModule.forRootAsync({ useFactory: () => ({ ...dataSourceOptions, url: process.env.DATABASE_URL }) }),
+    TypeOrmModule.forRootAsync({
+      useFactory: () => ({ ...dataSourceOptions, url: process.env.DATABASE_URL }),
+    }),
     CommonModule,
     AuthModule,
     UsersModule,

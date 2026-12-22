@@ -3,7 +3,8 @@ import { BaseEntity } from '../../common/database/base.entity';
 import { MONEY, PCT, QTY, RATE } from '../../common/database/numeric.transformer';
 
 /**
- * MON = Material Out Note: material leaving the site - returned to supplier or transferred to another site
+ * MON = Material Out Note: material leaving the site - returned to supplier or transferred to
+ * another site
  * (Excel: MON_<SITE>.xlsx [MON$]). Reduces stock.
  * outType: RETURN (party is a SUPPLIER) | TRANSFER (party is a SITE)  (MaterialOutForm.frm:229-231)
  */
@@ -91,14 +92,14 @@ export class MaterialOut extends BaseEntity {
   @Column({ type: 'varchar', length: 60, nullable: true })
   createdBy: string | null;
 
-  @OneToMany(() => MaterialOutLine, (l) => l.materialOut, { cascade: true })
+  @OneToMany(() => MaterialOutLine, (line) => line.materialOut, { cascade: true })
   lines: MaterialOutLine[];
 }
 
 @Entity('material_out_line')
 @Index(['itemCode'])
 export class MaterialOutLine extends BaseEntity {
-  @ManyToOne(() => MaterialOut, (m) => m.lines, { onDelete: 'CASCADE' })
+  @ManyToOne(() => MaterialOut, (materialOut) => materialOut.lines, { onDelete: 'CASCADE' })
   materialOut: MaterialOut;
 
   @Column({ type: 'int' })

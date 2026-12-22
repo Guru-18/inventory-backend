@@ -1,5 +1,17 @@
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsDateString, IsInt, IsNumber, IsOptional, IsString, Max, Min, MinLength, ValidateNested } from 'class-validator';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
 
 export class MaterialOutLineDto {
   /** Edit only: id of the existing line. Lines sent without an id are treated as new lines. */
@@ -37,6 +49,9 @@ export class CreateMaterialOutDto {
   @IsOptional() @IsString() operatorName?: string;
   @IsOptional() @IsString() remarks?: string;
 
-  @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => MaterialOutLineDto)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => MaterialOutLineDto)
   lines: MaterialOutLineDto[];
 }

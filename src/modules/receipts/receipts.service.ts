@@ -1,20 +1,35 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { AuditService, auditSnapshot } from '../../common/audit.service';
 import { AuthUser } from '../../common/auth/roles.decorator';
-import { calcLine, cleanVehicleNo, decideGstType, GstType, mrnLineKey, repeatedItems, sameLineInputs, toStockQty } from '../../common/calc/receipt-calc';
-import { matchSavedLines } from '../../common/document-lines';
+import {
+  calcLine,
+  cleanVehicleNo,
+  decideGstType,
+  GstType,
+  sameLineInputs,
+  toStockQty,
+} from '../../common/calc/receipt-calc';
+import { matchSavedLines, refuseRepeatedItemsAtSameRate } from '../../common/document-lines';
 import { resolveItems } from '../../common/item-resolver';
 import { NumberingService } from '../../common/numbering.service';
-import { Page } from '../../common/pagination';
+import { fetchPage, filterByDate, Page } from '../../common/pagination';
 import { norm, normOrNull } from '../../common/text';
+import { Item } from '../items/item.entity';
 import { Site } from '../sites/site.entity';
 import { Supplier, SupplierType } from '../suppliers/supplier.entity';
 import { Role } from '../users/user.entity';
 import { lockedMrnChanges } from './receipt-edit-rules';
-import { CreateReceiptDto, ReceiptListQuery } from './receipts.dto';
 import { Receipt, ReceiptLine } from './receipt.entity';
+import { CreateReceiptDto, ReceiptLineDto, ReceiptListQuery } from './receipts.dto';
 
+/** The kind of supplier decides the kind of receipt. */
 const RECEIPT_TYPE: Record<SupplierType, string> = {
   [SupplierType.SUPPLIER]: 'PURCHASE',
   [SupplierType.CASH]: 'PURCHASE',
@@ -22,205 +37,409 @@ const RECEIPT_TYPE: Record<SupplierType, string> = {
   [SupplierType.RENTAL]: 'RENTAL',
 };
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Who the material came from, and what is different from the saved MRN (when editing). */
+interface SupplierDetails {
+  /** null: a name that is not in the supplier master */
+  supplier: Supplier | null;
+  supplierName: string;
+  supplierGstin: string | null;
+  isSameSupplier: boolean;
+  isSameGstin: boolean;
+}
 
-/** MRN - port of ReceiptForm.frm (New MRN / Edit MRN / View MRN). */
+/** MRN (material receipt note). Port of ReceiptForm.frm (New MRN / Edit MRN / View MRN). */
 @Injectable()
 export class ReceiptsService {
   constructor(
-    private readonly ds: DataSource,
+    private readonly dataSource: DataSource,
     private readonly numbering: NumberingService,
     private readonly audit: AuditService,
   ) {}
 
-  async list(siteId: number, q: ReceiptListQuery): Promise<Page<Receipt>> {
-    const page = q.page ?? 1, pageSize = q.pageSize ?? 50;
-    const qb = this.ds.getRepository(Receipt).createQueryBuilder('r').where('r.siteId = :siteId', { siteId });
-    if (q.from) qb.andWhere('r.date >= :from', { from: q.from });
-    if (q.to) qb.andWhere('r.date <= :to', { to: q.to });
-    if (q.q) {
-      qb.andWhere('(r.supplierName ILIKE :q OR r.invoiceNo ILIKE :q OR r.challanNo ILIKE :q OR CAST(r.rvNo AS text) = :exact)', {
-        q: `%${q.q}%`, exact: q.q,
-      });
+  // ---------- Reading ----------
+
+  /** One page of the MRN list. Lines are not loaded, so the list stays fast. */
+  async list(siteId: number, query: ReceiptListQuery): Promise<Page<Receipt>> {
+    const listQuery = this.dataSource
+      .getRepository(Receipt)
+      .createQueryBuilder('r')
+      .where('r.siteId = :siteId', { siteId });
+
+    filterByDate(listQuery, 'r.date', query);
+    if (query.q) {
+      listQuery.andWhere(
+        `(r.supplierName ILIKE :q OR r.invoiceNo ILIKE :q OR r.challanNo ILIKE :q
+          OR CAST(r.rvNo AS text) = :exact)`,
+        { q: `%${query.q}%`, exact: query.q },
+      );
     }
-    const [items, total] = await qb.orderBy('r.rvNo', 'DESC').skip((page - 1) * pageSize).take(pageSize).getManyAndCount();
-    return { items, total, page, pageSize };
+
+    listQuery.orderBy('r.rvNo', 'DESC');
+    return fetchPage(listQuery, query);
   }
 
+  /** One MRN with its lines. */
   async get(siteId: number, rvNo: number) {
-    const r = await this.ds.getRepository(Receipt).findOne({
-      where: { siteId, rvNo }, relations: { lines: true }, order: { lines: { lineNo: 'ASC' } },
+    const receipt = await this.dataSource.getRepository(Receipt).findOne({
+      where: { siteId, rvNo },
+      relations: { lines: true },
+      order: { lines: { lineNo: 'ASC' } },
     });
-    if (!r) throw new NotFoundException(`MRN ${rvNo} not found`);
-    return r;
+    if (!receipt) throw new NotFoundException(`MRN ${rvNo} not found`);
+    return receipt;
   }
 
-  /** IsDuplicateMRN: same supplier + invoice no + challan no at this site. */
-  private async findDuplicate(em: EntityManager, siteId: number, supplierName: string, invoiceNo: string | null, challanNo: string | null, excludeId?: number) {
-    const qb = em.getRepository(Receipt).createQueryBuilder('r')
-      .where('r.siteId = :siteId AND r.supplierName = :supplierName', { siteId, supplierName })
-      .andWhere('COALESCE(r.invoiceNo, \'\') = :inv AND COALESCE(r.challanNo, \'\') = :ch', { inv: invoiceNo ?? '', ch: challanNo ?? '' });
-    if (excludeId) qb.andWhere('r.id <> :excludeId', { excludeId });
-    return qb.getOne();
-  }
+  // ---------- Saving ----------
+  // Everything inside a transaction is saved together, or not at all.
 
   async create(user: AuthUser, dto: CreateReceiptDto) {
-    return this.ds.transaction(async (em) => {
-      const receipt = await this.build(em, user, dto);
-      receipt.rvNo = await this.numbering.next(em, user.siteId, 'RECEIPT');
+    return this.dataSource.transaction(async (manager) => {
+      const receipt = await this.build(manager, user, dto);
+      receipt.rvNo = await this.numbering.next(manager, user.siteId, 'RECEIPT');
       receipt.createdBy = user.username;
-      const saved = await em.getRepository(Receipt).save(receipt);
-      await this.audit.log(em, user, 'receipt', saved.id, 'CREATE', null, { rvNo: saved.rvNo });
+
+      const saved = await manager.getRepository(Receipt).save(receipt);
+      await this.audit.log(manager, user, 'receipt', saved.id, 'CREATE', null, {
+        rvNo: saved.rvNo,
+      });
       return saved;
     });
   }
 
   async update(user: AuthUser, rvNo: number, dto: CreateReceiptDto) {
-    return this.ds.transaction(async (em) => {
-      // Lock the header first so two people saving the same MRN are handled one after the other.
-      await em.getRepository(Receipt).findOne({ where: { siteId: user.siteId, rvNo }, lock: { mode: 'pessimistic_write' } });
-      const existing = await em.getRepository(Receipt).findOne({ where: { siteId: user.siteId, rvNo }, relations: { lines: true } });
-      if (!existing) throw new NotFoundException(`MRN ${rvNo} not found`);
+    return this.dataSource.transaction(async (manager) => {
+      const existing = await this.loadForUpdate(manager, user.siteId, rvNo);
       const before = auditSnapshot(existing);
-      const next = await this.build(em, user, dto, existing);
-      // Lines get new ids on every save; build() uses that to detect an edit made from an outdated screen.
+      const next = await this.build(manager, user, dto, existing);
+
       if (user.role === Role.USER) {
         const locked = lockedMrnChanges(existing, next, dto);
-        if (locked.length) throw new ForbiddenException(`Only an admin can change this on a saved MRN: ${locked.join(', ')}`);
+        if (locked.length) {
+          throw new ForbiddenException(
+            `Only an admin can change this on a saved MRN: ${locked.join(', ')}`,
+          );
+        }
       }
-      await em.getRepository(ReceiptLine).delete({ receiptId: existing.id });
-      const merged = em.getRepository(Receipt).merge(existing, { ...next, id: existing.id, rvNo, updatedBy: user.username });
+
+      // The old lines are replaced by the new ones, so lines get new ids on every save.
+      // matchSavedLines() in build() uses that to detect an edit made from an outdated screen.
+      await manager.getRepository(ReceiptLine).delete({ receiptId: existing.id });
+      const merged = manager.getRepository(Receipt).merge(existing, {
+        ...next,
+        id: existing.id,
+        rvNo,
+        updatedBy: user.username,
+      });
       merged.lines = next.lines;
-      const saved = await em.getRepository(Receipt).save(merged);
-      await this.audit.log(em, user, 'receipt', saved.id, 'UPDATE', before, { ...dto });
+
+      const saved = await manager.getRepository(Receipt).save(merged);
+      await this.audit.log(manager, user, 'receipt', saved.id, 'UPDATE', before, { ...dto });
       return saved;
     });
   }
 
   async remove(user: AuthUser, rvNo: number) {
-    return this.ds.transaction(async (em) => {
-      const existing = await em.getRepository(Receipt).findOne({ where: { siteId: user.siteId, rvNo }, relations: { lines: true } });
+    return this.dataSource.transaction(async (manager) => {
+      const existing = await manager.getRepository(Receipt).findOne({
+        where: { siteId: user.siteId, rvNo },
+        relations: { lines: true },
+      });
       if (!existing) throw new NotFoundException();
-      await em.getRepository(Receipt).delete(existing.id);
-      await this.audit.log(em, user, 'receipt', existing.id, 'DELETE', existing, null);
+
+      await manager.getRepository(Receipt).delete(existing.id);
+      await this.audit.log(manager, user, 'receipt', existing.id, 'DELETE', existing, null);
       return { ok: true };
     });
   }
 
   /**
-   * Validates + calculates; shared by create and update. When editing, anything the user did not change
-   * keeps its stored value (amounts, GST type, receipt type, unit, description), see sameLineInputs.
+   * Loads an MRN and locks it, so two people saving the same MRN are handled one after the other.
    */
-  private async build(em: EntityManager, user: AuthUser, dto: CreateReceiptDto, existing?: Receipt): Promise<Receipt> {
-    const site = await em.getRepository(Site).findOneByOrFail({ id: user.siteId });
+  private async loadForUpdate(manager: EntityManager, siteId: number, rvNo: number) {
+    const repository = manager.getRepository(Receipt);
+    await repository.findOne({ where: { siteId, rvNo }, lock: { mode: 'pessimistic_write' } });
 
-    let supplier: Supplier | null = null;
-    if (dto.supplierId) supplier = await em.getRepository(Supplier).findOneBy({ id: dto.supplierId });
-    else if (dto.supplierName) supplier = await em.getRepository(Supplier).findOneBy({ name: norm(dto.supplierName) });
-    if (!supplier && !dto.supplierName) throw new BadRequestException('Select a supplier');
-    const sameSupplier = !!existing && (existing.supplierId ? supplier?.id === existing.supplierId : norm(dto.supplierName) === existing.supplierName);
-    const sameGstin = sameSupplier && normOrNull(dto.supplierGstin) === existing!.supplierGstin;
-    const supplierName = sameSupplier ? existing!.supplierName : supplier?.name ?? norm(dto.supplierName);
-    const supplierGstin = sameGstin ? existing!.supplierGstin : normOrNull(dto.supplierGstin) ?? supplier?.gstin ?? null;
+    const existing = await repository.findOne({
+      where: { siteId, rvNo },
+      relations: { lines: true },
+    });
+    if (!existing) throw new NotFoundException(`MRN ${rvNo} not found`);
+    return existing;
+  }
 
+  // ---------- Checking and calculating ----------
+
+  /**
+   * Turns what the user typed (dto) into a checked and calculated MRN. Used by create and update.
+   * When editing (`existing` is given), anything the user did not change keeps its saved value:
+   * amounts, GST type, receipt type, unit and description.
+   */
+  private async build(
+    manager: EntityManager,
+    user: AuthUser,
+    dto: CreateReceiptDto,
+    existing?: Receipt,
+  ): Promise<Receipt> {
+    const site = await manager.getRepository(Site).findOneByOrFail({ id: user.siteId });
+
+    // Step 1: supplier
+    const supplierDetails = await this.findSupplier(manager, dto, existing);
+    const { supplier, supplierName, supplierGstin, isSameSupplier, isSameGstin } = supplierDetails;
+
+    // Step 2: invoice and challan
     const invoiceNo = normOrNull(dto.invoiceNo);
     const challanNo = normOrNull(dto.challanNo);
-    if (!invoiceNo && !challanNo) throw new BadRequestException('Enter an invoice number or a challan number');
-
-    // The VBA checked duplicates only for a new MRN; on edit, check only when the supplier / invoice / challan changed.
-    const sameBill = sameSupplier && invoiceNo === existing!.invoiceNo && challanNo === existing!.challanNo;
-    if (!dto.allowDuplicate && !sameBill) {
-      const dup = await this.findDuplicate(em, site.id, supplierName, invoiceNo, challanNo, existing?.id);
-      if (dup) {
-        throw new ConflictException({
-          message: 'Duplicate MRN: this supplier invoice/challan is already entered',
-          duplicate: { rvNo: dup.rvNo, date: dup.date, supplierName: dup.supplierName, invoiceNo: dup.invoiceNo, challanNo: dup.challanNo, grossAmount: dup.grossAmount },
-        });
-      }
+    if (!invoiceNo && !challanNo) {
+      throw new BadRequestException('Enter an invoice number or a challan number');
     }
 
-    const oldLines = matchSavedLines(existing?.lines ?? [], dto.lines, 'MRN');
+    // Step 3: is this bill already entered? On edit, check only when the bill details changed.
+    const isSameBill =
+      isSameSupplier && invoiceNo === existing!.invoiceNo && challanNo === existing!.challanNo;
+    if (!dto.allowDuplicate && !isSameBill) {
+      await this.refuseDuplicate(
+        manager,
+        site.id,
+        supplierName,
+        invoiceNo,
+        challanNo,
+        existing?.id,
+      );
+    }
 
-    const codes = dto.lines.map((l) => norm(l.itemCode));
-    const repeated = repeatedItems(dto.lines.map((l, i) => mrnLineKey({ itemCode: codes[i], rate: l.rate })), existing?.lines.map(mrnLineKey));
-    if (repeated.length) throw new BadRequestException(`The same item is added twice at the same rate: ${repeated.join(', ')}`);
-    const items = await resolveItems(em, codes);
-    const gstType = sameGstin ? existing!.gstType as GstType : decideGstType(supplierGstin, site.stateCode);
-    let keptLines = 0;
+    // Step 4: item lines
+    const savedLines = matchSavedLines(existing?.lines ?? [], dto.lines, 'MRN');
+    refuseRepeatedItemsAtSameRate(dto.lines, existing?.lines);
+    const items = await resolveItems(
+      manager,
+      dto.lines.map((line) => norm(line.itemCode)),
+    );
+    const gstType = isSameGstin
+      ? (existing!.gstType as GstType)
+      : decideGstType(supplierGstin, site.stateCode);
 
-    const lines = dto.lines.map((l, idx) => {
-      const item = items.get(norm(l.itemCode))!;
-      const old = l.id !== undefined ? oldLines.get(l.id) : undefined;
-      const oldItem = old?.itemCode === item.code ? old : undefined; // same item: keep its unit / description as billed
-      const oldGst = oldItem ? oldItem.cgstRate + oldItem.sgstRate + oldItem.igstRate : undefined;
-      const text = { make: normOrNull(l.make), size: normOrNull(l.size) };
-      const inputs = {
-        itemCode: item.code, invoiceQty: l.invoiceQty, acceptedQty: l.acceptedQty, tolerancePct: l.tolerancePct ?? 0,
-        rate: l.rate, discountPct: l.discountPct ?? 0, gstRatePct: l.gstRatePct ?? oldGst ?? item.gstRate,
-      };
-      if (oldItem && gstType === existing!.gstType && sameLineInputs(inputs, { ...oldItem, gstRatePct: oldGst! })) {
-        keptLines++;
-        const { id: _id, createdAt: _c, updatedAt: _u, receiptId: _r, receipt: _p, ...stored } = oldItem;
-        return em.getRepository(ReceiptLine).create({ ...stored, ...text, lineNo: idx + 1, hsnCode: normOrNull(l.hsnCode) });
-      }
-      if (l.acceptedQty > l.invoiceQty * (1 + (l.tolerancePct ?? 0) / 100) && l.invoiceQty > 0) {
-        throw new BadRequestException(`Line ${idx + 1}: accepted qty is more than invoice qty`);
-      }
-      const c = calcLine({
-        ...inputs, gstType,
-      });
-      return em.getRepository(ReceiptLine).create({
-        lineNo: idx + 1,
-        itemId: item.id,
-        itemCode: item.code,
-        itemDescription: oldItem?.itemDescription ?? item.description,
-        hsnCode: normOrNull(l.hsnCode) ?? (oldItem ? null : item.hsnCode),
-        ...text,
-        unit: oldItem?.unit ?? item.unit,
-        invoiceQty: l.invoiceQty,
-        acceptedQty: l.acceptedQty,
-        stockQty: toStockQty(l.acceptedQty, item.conversion1, item.conversion2),
-        tolerancePct: l.tolerancePct ?? 0,
-        rate: l.rate,
-        discountPct: l.discountPct ?? 0,
-        amount: c.amount,
-        cgstRate: c.cgstRate, cgstAmount: c.cgstAmount,
-        sgstRate: c.sgstRate, sgstAmount: c.sgstAmount,
-        igstRate: c.igstRate, igstAmount: c.igstAmount,
-        lineTotal: c.lineTotal,
-        materialHead: oldItem ? oldItem.materialHead : item.materialHead,
-      });
+    const results = dto.lines.map((line, index) => {
+      const item = items.get(norm(line.itemCode))!;
+      const savedLine = line.id !== undefined ? savedLines.get(line.id) : undefined;
+      const canKeepAmounts = gstType === existing?.gstType;
+      return this.buildLine(manager, line, index + 1, item, gstType, savedLine, canKeepAmounts);
     });
+    const lines = results.map((result) => result.line);
 
-    const gross = dto.grossWeight ?? 0, tare = dto.tareWeight ?? 0, moisture = dto.moistureDeduction ?? 0;
-    const tcs = dto.tcsAmount ?? 0;
-    const sameTotal = !!existing && keptLines === lines.length && lines.length === existing.lines.length && tcs === existing.tcsAmount;
-    return em.getRepository(Receipt).create({
+    // Step 5: totals
+    const tcsAmount = dto.tcsAmount ?? 0; // TCS = tax collected at source
+    const isTotalUnchanged =
+      !!existing &&
+      results.every((result) => result.isKept) &&
+      lines.length === existing.lines.length &&
+      tcsAmount === existing.tcsAmount;
+    const sumOfLines = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+    const grossAmount = isTotalUnchanged
+      ? existing!.grossAmount
+      : Math.round((sumOfLines + tcsAmount) * 100) / 100;
+
+    const grossWeight = dto.grossWeight ?? 0;
+    const tareWeight = dto.tareWeight ?? 0; // weight of the empty vehicle
+    const moistureDeduction = dto.moistureDeduction ?? 0;
+
+    let receiptType = 'NOT KNOWN';
+    if (isSameSupplier) receiptType = existing!.receiptType;
+    else if (supplier) receiptType = RECEIPT_TYPE[supplier.type];
+
+    return manager.getRepository(Receipt).create({
       siteId: site.id,
       date: dto.date,
+      receiptType,
       gateEntryNo: normOrNull(dto.gateEntryNo),
+      poNo: normOrNull(dto.poNo),
+
       supplierId: supplier?.id ?? null,
       supplierName,
       supplierGstin,
-      receiptType: sameSupplier ? existing!.receiptType : supplier ? RECEIPT_TYPE[supplier.type] : 'NOT KNOWN',
       gstType,
-      challanNo, challanDate: dto.challanDate ?? null,
-      invoiceNo, invoiceDate: dto.invoiceDate ?? null,
-      poNo: normOrNull(dto.poNo),
-      weighSlipNo: normOrNull(dto.weighSlipNo),
+
+      invoiceNo,
+      invoiceDate: dto.invoiceDate ?? null,
+      challanNo,
+      challanDate: dto.challanDate ?? null,
+
       transportationMode: normOrNull(dto.transportationMode),
       vehicleNo: dto.vehicleNo ? cleanVehicleNo(dto.vehicleNo) : null,
-      grossWeight: gross, vehicleInDate: dto.vehicleInDate ?? null,
-      tareWeight: tare, tareWeightDate: dto.tareWeightDate ?? null,
-      moistureDeduction: moisture,
-      netReceiptWeight: Math.max(0, gross - tare - moisture),
-      vehicleTimeIn: dto.vehicleTimeIn ?? null, vehicleTimeOut: dto.vehicleTimeOut ?? null,
       ewayBillNo: normOrNull(dto.ewayBillNo),
+
+      weighSlipNo: normOrNull(dto.weighSlipNo),
       operatorName: normOrNull(dto.operatorName),
+      vehicleInDate: dto.vehicleInDate ?? null,
+      vehicleTimeIn: dto.vehicleTimeIn ?? null,
+      tareWeightDate: dto.tareWeightDate ?? null,
+      vehicleTimeOut: dto.vehicleTimeOut ?? null,
+      grossWeight,
+      tareWeight,
+      moistureDeduction,
+      netReceiptWeight: Math.max(0, grossWeight - tareWeight - moistureDeduction),
+
       remarks: dto.remarks?.trim() || null,
-      tcsAmount: tcs,
-      grossAmount: sameTotal ? existing!.grossAmount : round2(lines.reduce((s, l) => s + l.lineTotal, 0) + tcs),
+      tcsAmount,
+      grossAmount,
       lines,
     });
+  }
+
+  /** Finds the supplier by id or by name, and compares it with the saved MRN. */
+  private async findSupplier(
+    manager: EntityManager,
+    dto: CreateReceiptDto,
+    existing?: Receipt,
+  ): Promise<SupplierDetails> {
+    const suppliers = manager.getRepository(Supplier);
+    let supplier: Supplier | null = null;
+    if (dto.supplierId) {
+      supplier = await suppliers.findOneBy({ id: dto.supplierId });
+    } else if (dto.supplierName) {
+      supplier = await suppliers.findOneBy({ name: norm(dto.supplierName) });
+    }
+    if (!supplier && !dto.supplierName) throw new BadRequestException('Select a supplier');
+
+    let isSameSupplier = false;
+    if (existing) {
+      isSameSupplier = existing.supplierId
+        ? supplier?.id === existing.supplierId
+        : norm(dto.supplierName) === existing.supplierName;
+    }
+    const typedGstin = normOrNull(dto.supplierGstin);
+    const isSameGstin = isSameSupplier && typedGstin === existing!.supplierGstin;
+
+    return {
+      supplier,
+      supplierName: isSameSupplier
+        ? existing!.supplierName
+        : (supplier?.name ?? norm(dto.supplierName)),
+      supplierGstin: isSameGstin
+        ? existing!.supplierGstin
+        : (typedGstin ?? supplier?.gstin ?? null),
+      isSameSupplier,
+      isSameGstin,
+    };
+  }
+
+  /**
+   * Same supplier + invoice no + challan no at this site (IsDuplicateMRN in the VBA).
+   * The screen shows the existing MRN and may send the form again with allowDuplicate.
+   */
+  private async refuseDuplicate(
+    manager: EntityManager,
+    siteId: number,
+    supplierName: string,
+    invoiceNo: string | null,
+    challanNo: string | null,
+    ownId?: number,
+  ) {
+    const duplicateQuery = manager
+      .getRepository(Receipt)
+      .createQueryBuilder('r')
+      .where('r.siteId = :siteId AND r.supplierName = :supplierName', { siteId, supplierName })
+      // COALESCE turns NULL into '', because in SQL NULL = NULL is not true.
+      .andWhere(`COALESCE(r.invoiceNo, '') = :invoiceNo`, { invoiceNo: invoiceNo ?? '' })
+      .andWhere(`COALESCE(r.challanNo, '') = :challanNo`, { challanNo: challanNo ?? '' });
+    if (ownId) duplicateQuery.andWhere('r.id <> :ownId', { ownId });
+
+    const duplicate = await duplicateQuery.getOne();
+    if (!duplicate) return;
+
+    throw new ConflictException({
+      message: 'Duplicate MRN: this supplier invoice/challan is already entered',
+      duplicate: {
+        rvNo: duplicate.rvNo,
+        date: duplicate.date,
+        supplierName: duplicate.supplierName,
+        invoiceNo: duplicate.invoiceNo,
+        challanNo: duplicate.challanNo,
+        grossAmount: duplicate.grossAmount,
+      },
+    });
+  }
+
+  /**
+   * One item line. `isKept` is true when nothing that drives the amount was changed;
+   * the line then keeps its saved amounts (see sameLineInputs for the reason).
+   */
+  private buildLine(
+    manager: EntityManager,
+    line: ReceiptLineDto,
+    lineNo: number,
+    item: Item,
+    gstType: GstType,
+    savedLine: ReceiptLine | undefined,
+    canKeepAmounts: boolean,
+  ): { line: ReceiptLine; isKept: boolean } {
+    const repository = manager.getRepository(ReceiptLine);
+    const make = normOrNull(line.make);
+    const size = normOrNull(line.size);
+    const tolerancePct = line.tolerancePct ?? 0;
+    const discountPct = line.discountPct ?? 0;
+
+    // If the line still has the same item, it keeps the unit and description it was billed with.
+    const oldLine = savedLine?.itemCode === item.code ? savedLine : undefined;
+    const oldGstRate = oldLine ? oldLine.cgstRate + oldLine.sgstRate + oldLine.igstRate : undefined;
+
+    const inputs = {
+      itemCode: item.code,
+      invoiceQty: line.invoiceQty,
+      acceptedQty: line.acceptedQty,
+      tolerancePct,
+      rate: line.rate,
+      discountPct,
+      gstRatePct: line.gstRatePct ?? oldGstRate ?? item.gstRate,
+    };
+
+    if (
+      oldLine &&
+      canKeepAmounts &&
+      sameLineInputs(inputs, { ...oldLine, gstRatePct: oldGstRate! })
+    ) {
+      // Copy everything except the fields that belong to the old database row.
+      const { id, createdAt, updatedAt, receiptId, receipt, ...savedValues } = oldLine;
+      const keptLine = repository.create({
+        ...savedValues,
+        make,
+        size,
+        lineNo,
+        hsnCode: normOrNull(line.hsnCode),
+      });
+      return { line: keptLine, isKept: true };
+    }
+
+    const highestAllowedQty = line.invoiceQty * (1 + tolerancePct / 100);
+    if (line.acceptedQty > highestAllowedQty && line.invoiceQty > 0) {
+      throw new BadRequestException(`Line ${lineNo}: accepted qty is more than invoice qty`);
+    }
+
+    const amounts = calcLine({ ...inputs, gstType });
+    const newLine = repository.create({
+      lineNo,
+      itemId: item.id,
+      itemCode: item.code,
+      itemDescription: oldLine?.itemDescription ?? item.description,
+      hsnCode: normOrNull(line.hsnCode) ?? (oldLine ? null : item.hsnCode),
+      make,
+      size,
+      unit: oldLine?.unit ?? item.unit,
+      materialHead: oldLine ? oldLine.materialHead : item.materialHead,
+      invoiceQty: line.invoiceQty,
+      acceptedQty: line.acceptedQty,
+      stockQty: toStockQty(line.acceptedQty, item.conversion1, item.conversion2),
+      tolerancePct,
+      rate: line.rate,
+      discountPct,
+      amount: amounts.amount,
+      cgstRate: amounts.cgstRate,
+      cgstAmount: amounts.cgstAmount,
+      sgstRate: amounts.sgstRate,
+      sgstAmount: amounts.sgstAmount,
+      igstRate: amounts.igstRate,
+      igstAmount: amounts.igstAmount,
+      lineTotal: amounts.lineTotal,
+    });
+    return { line: newLine, isKept: false };
   }
 }

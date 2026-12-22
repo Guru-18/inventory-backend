@@ -1,6 +1,15 @@
 import { Type } from 'class-transformer';
 import {
-  ArrayMinSize, IsArray, IsBoolean, IsDateString, IsInt, IsNumber, IsOptional, IsString, Min, ValidateNested,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateNested,
 } from 'class-validator';
 import { PageQuery } from '../../common/pagination';
 
@@ -49,7 +58,10 @@ export class CreateReceiptDto {
   /** Set true after the user confirms the "duplicate MRN" warning (frmDuplicateMRN). */
   @IsOptional() @IsBoolean() allowDuplicate?: boolean;
 
-  @IsArray() @ArrayMinSize(1) @ValidateNested({ each: true }) @Type(() => ReceiptLineDto)
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => ReceiptLineDto)
   lines: ReceiptLineDto[];
 }
 
