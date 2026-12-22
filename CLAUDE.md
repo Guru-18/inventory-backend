@@ -3,13 +3,12 @@
 NestJS API of the site store program that replaces an Excel/VBA workbook (`InventoryProgram.xlsm`) used on
 construction sites (Ramacivil). The web app is a separate repo, normally next to this one in `../frontend`.
 
-**Start every session by reading `../PROGRESS.md`** (what's done, what's next, open questions).
-The parent folder is a third repo with everything shared by both sides:
-- `../PLAN.md` roadmap and decisions, `../docs/BUSINESS_RULES.md` rules
-- `../docs/ARCHITECTURE.md` design, every page, API and SQL query explained; update it when one of these changes
-- `../docs/LEGACY_MAP.md` every form/macro → module (read only when porting something)
-- `../legacy/vba/` the VBA code, read-only: the **reference for business behaviour**. `../legacy/data/` real Excel data, never commit
-- `../deploy/DEPLOY.md` running it on a Windows server
+**Start every session by reading `docs/PROGRESS.md`** (what's done, what's open, decisions, questions for the business).
+- `docs/BUSINESS_RULES.md` rules
+- `docs/ARCHITECTURE.md` the developer guide of both repositories: tech stack, architecture, pages and components, every API and SQL query, all work flows; update it when one of these changes
+- `docs/LEGACY_MAP.md` every form/macro → module, and how to open the old VBA code (it is in the git history of the parent folder; the **reference for business behaviour**)
+- `deploy/DEPLOY.md` running it on a Windows server
+- `../legacy/data/` real Excel data for the import, not in any repo: never commit it
 
 ## Stack
 NestJS 11, TypeORM 0.3, PostgreSQL 16 or 17, JWT auth, class-validator DTOs, Jest.
@@ -59,9 +58,9 @@ test/                  API tests
 - Dates are `YYYY-MM-DD` strings (`date` columns). "Today" is the India date.
 
 ## Working with the legacy VBA (save tokens)
-- Don't open whole `.frm` files. `grep -n` for the control or procedure name, then read ~60 lines around it.
+- Get a file with `git -C .. show a399e8c:legacy/vba/<file>` (see `docs/LEGACY_MAP.md`). Don't read whole `.frm` files. `grep -n` for the control or procedure name, then read ~60 lines around it.
 - Excel sheet/column names in VBA SQL look like `[MRN$]`, `[Item_master$]`, `rs!COLUMN` – grep for those.
 
 ## Before finishing
 1. `npm run lint`, `npm test`, and `npm run test:e2e` if an endpoint changed. Write or extend tests for any calculation.
-2. Update `../PROGRESS.md` and tick `../PLAN.md`. If the API changed, change `../frontend` too (separate commit in that repo).
+2. Update `docs/PROGRESS.md`. If the API changed, change `../frontend` too (separate commit in that repo).

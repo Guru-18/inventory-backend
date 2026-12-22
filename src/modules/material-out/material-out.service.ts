@@ -137,7 +137,7 @@ export class MaterialOutService {
     return existing;
   }
 
-  /** Same as issues (PLAN.md D3): sending out more than the stock is allowed, with a warning. */
+  /** Same as issues (docs/PROGRESS.md, D3): sending out more than the stock is allowed, with a warning. */
   private async stockWarnings(
     manager: EntityManager,
     siteId: number,

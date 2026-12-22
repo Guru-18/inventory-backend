@@ -1,7 +1,7 @@
 /**
  * Pure calculation rules ported from the VBA ReceiptForm / MaterialOutForm / RentalPartywise.
  * Keep these free of NestJS / DB code so they are easy to unit-test.
- * Legacy references are noted next to each rule (legacy/vba/<file>:<line>).
+ * Legacy references are noted next to each rule (legacy/vba/<file>:<line>, see docs/LEGACY_MAP.md).
  */
 
 import { round2 } from './round';

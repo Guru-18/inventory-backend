@@ -1,0 +1,16 @@
+# HTTPS for the site network. Change the name; every computer must reach it (DNS entry or hosts file).
+# "tls internal" makes an own certificate: install Caddy's root certificate on the computers once.
+# With a public domain name remove that line and Caddy gets a normal certificate by itself.
+inventory.local {
+	tls internal
+	encode gzip
+	request_body {
+		max_size 12MB
+	}
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+	reverse_proxy 127.0.0.1:3000
+}

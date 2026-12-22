@@ -123,7 +123,7 @@ export class IssuesService {
   /**
    * The VBA showed Cum. Receipt / Cum. Issue / Balance but did NOT block a save when stock was
    * short.
-   * We keep that behaviour and return warnings. To block instead, throw here (see PLAN.md
+   * We keep that behaviour and return warnings. To block instead, throw here (see docs/PROGRESS.md
    * decision D3).
    */
   private async stockWarnings(
