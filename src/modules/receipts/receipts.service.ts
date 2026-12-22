@@ -3,6 +3,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AuditService, auditSnapshot } from '../../common/audit.service';
 import { AuthUser } from '../../common/auth/roles.decorator';
 import { calcLine, cleanVehicleNo, decideGstType, GstType, mrnLineKey, repeatedItems, sameLineInputs, toStockQty } from '../../common/calc/receipt-calc';
+import { matchSavedLines } from '../../common/document-lines';
 import { resolveItems } from '../../common/item-resolver';
 import { NumberingService } from '../../common/numbering.service';
 import { Page } from '../../common/pagination';
@@ -138,11 +139,7 @@ export class ReceiptsService {
       }
     }
 
-    const oldLines = new Map((existing?.lines ?? []).map((l) => [l.id, l]));
-    const sentIds = dto.lines.filter((l) => l.id !== undefined).map((l) => l.id!);
-    if (sentIds.some((id) => !oldLines.has(id)) || new Set(sentIds).size !== sentIds.length) {
-      throw new ConflictException('This MRN was changed by someone else. Reload the page and make your changes again.');
-    }
+    const oldLines = matchSavedLines(existing?.lines ?? [], dto.lines, 'MRN');
 
     const codes = dto.lines.map((l) => norm(l.itemCode));
     const repeated = repeatedItems(dto.lines.map((l, i) => mrnLineKey({ itemCode: codes[i], rate: l.rate })), existing?.lines.map(mrnLineKey));

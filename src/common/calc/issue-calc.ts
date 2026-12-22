@@ -26,3 +26,11 @@ export function stockShortages(lines: { itemCode: string; qtyIssued: number }[],
     .map(([itemCode, qty]) => ({ itemCode, qty: round3(qty), available: round3(available.get(itemCode) ?? 0) }))
     .filter((x) => x.qty > x.available);
 }
+
+/** Return lines (Returnform.frm:126, :789): both quantities are needed. Accepting more than was returned is a typing mistake. */
+export function returnQtyError(l: { qtyReturned: number; qtyAccepted: number }): string | null {
+  if (l.qtyReturned <= 0) return 'enter the quantity returned';
+  if (l.qtyAccepted <= 0) return 'enter the quantity accepted';
+  if (l.qtyAccepted > l.qtyReturned) return 'accepted qty is more than returned qty';
+  return null;
+}

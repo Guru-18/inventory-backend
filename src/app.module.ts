@@ -7,6 +7,7 @@ import { Public } from './common/auth/roles.decorator';
 import { CommonModule } from './common/common.module';
 import { dataSourceOptions } from './database/data-source';
 import { AuthModule } from './modules/auth/auth.module';
+import { IssueReturnsModule } from './modules/issue-returns/issue-returns.module';
 import { IssuesModule } from './modules/issues/issues.module';
 import { ItemsModule } from './modules/items/items.module';
 import { LookupsModule } from './modules/lookups/lookups.module';
@@ -39,7 +40,8 @@ class HealthController {
     StockModule,
     ReceiptsModule,
     IssuesModule,
-    // TODO (see PLAN.md): IssueReturnsModule, MaterialOutModule, RentalsModule, IndentsModule,
+    IssueReturnsModule,
+    // TODO (see PLAN.md): MaterialOutModule, RentalsModule, IndentsModule,
     // PurchaseOrdersModule, ReportsModule (vendor / contractor ledgers, diesel, cumulative receipt)
   ],
   controllers: [HealthController],

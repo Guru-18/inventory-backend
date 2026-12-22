@@ -4,6 +4,7 @@ import { AuditService, auditSnapshot } from '../../common/audit.service';
 import { AuthUser } from '../../common/auth/roles.decorator';
 import { calcIssueLine, isChargeable, stockShortages } from '../../common/calc/issue-calc';
 import { cleanVehicleNo, repeatedItems } from '../../common/calc/receipt-calc';
+import { matchSavedLines } from '../../common/document-lines';
 import { resolveItems } from '../../common/item-resolver';
 import { NumberingService } from '../../common/numbering.service';
 import { Page } from '../../common/pagination';
@@ -100,12 +101,7 @@ export class IssuesService {
     if (!towerName && (!existing || existing.towerName)) throw new BadRequestException('Enter the tower name');
     if (!area && (!existing || existing.area)) throw new BadRequestException('Enter the area / cluster');
 
-    // Lines get new ids on every save, so an unknown id means the screen was outdated.
-    const oldLines = new Map((existing?.lines ?? []).map((l) => [l.id, l]));
-    const sentIds = dto.lines.filter((l) => l.id !== undefined).map((l) => l.id!);
-    if (sentIds.some((id) => !oldLines.has(id)) || new Set(sentIds).size !== sentIds.length) {
-      throw new ConflictException('This issue slip was changed by someone else. Reload the page and make your changes again.');
-    }
+    const oldLines = matchSavedLines(existing?.lines ?? [], dto.lines, 'issue slip');
     const codes = dto.lines.map((l) => norm(l.itemCode));
     const repeated = repeatedItems(codes, existing?.lines.map((l) => l.itemCode));
     if (repeated.length) throw new BadRequestException(`The same item is added twice: ${repeated.join(', ')}`);
